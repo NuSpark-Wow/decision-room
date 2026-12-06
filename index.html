@@ -196,6 +196,13 @@ header.hero:after{content:"";position:absolute;right:-60px;top:-60px;width:220px
 .opt.sel{border-color:var(--navy);background:#f3f6fc}
 .opt.sel .lt{background:var(--navy);color:#fff}
 .opt:disabled{cursor:default;color:var(--ink)}
+.opt{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.opt *{pointer-events:none}
+.btn.wait{opacity:.5}
+.pickHint{text-align:center;color:var(--muted);font-size:15px;min-height:20px;margin-top:6px}
+.pickHint.nudge{color:#b4561f;font-weight:700;animation:drNudge .4s}
+@keyframes drNudge{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.advHint{text-align:center;color:var(--muted);font-size:14px;margin-top:4px}
 .opt:disabled:not(.sel){opacity:.75}
 .btnRow{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 .btn{border:none;border-radius:12px;padding:13px 20px;font-weight:800;font-size:16px;background:var(--navy);color:#fff;transition:.15s}
@@ -474,7 +481,8 @@ try { var sv = JSON.parse(sessionStorage.getItem('dr_score')||'null'); if(sv) SC
 function save(){ try{ sessionStorage.setItem('dr_score',JSON.stringify(SCORE)); sessionStorage.setItem('dr_adv',JSON.stringify(S.advisors)); }catch(e){} }
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-function paras(t){ return String(t||'').split(/\n\s*\n/).map(function(p){return '<p>'+esc(p.trim())+'</p>';}).join(''); }
+function fixNL(t){ return String(t||'').replace(/\\r/g,'').replace(/\\n/g,'\n'); }
+function paras(t){ return fixNL(t).split(/\n\s*\n/).map(function(p){return '<p>'+esc(p.trim())+'</p>';}).join(''); }
 
 /* ---------- Render: banner, score, advisors, categories ---------- */
 function renderBanner(){
@@ -617,7 +625,7 @@ function wireListen(root,key,getText){
 }
 function scenarioText(){
   var sc=S.sc; if(!sc) return '';
-  return [sc.title+'.', String(sc.setup||'').replace(/\s*\n\s*/g,' '), sc.question].concat((sc.options||[]).map(function(o){ return o.id+'. '+o.text+'.'; })).join(' ');
+  return [sc.title+'.', fixNL(sc.setup).replace(/\s*\n\s*/g,' '), sc.question].concat((sc.options||[]).map(function(o){ return o.id+'. '+o.text+'.'; })).join(' ');
 }
 function revealText(r){
   var mine=(r.sections||[]).filter(function(s){return s.mine;})[0];
@@ -663,13 +671,23 @@ function renderScenario(){
     '<div class="opts">'+sc.options.map(function(o){
       return '<button type="button" class="opt'+(S.choice===o.id?' sel':'')+'" data-opt="'+o.id+'"'+(locked?' disabled':'')+'><span class="lt">'+o.id+'</span><span>'+esc(o.text)+'</span></button>';
     }).join('')+'</div>'+
-    (S.phase==='choose' ? '<div class="btnRow"><button class="btn amber" id="submitBtn"'+(S.choice?'':' disabled')+'>Submit my answer</button></div>' : '')+
+    (S.phase==='choose' ? '<div class="btnRow"><button type="button" class="btn amber'+(S.choice?'':' wait')+'" id="submitBtn">Submit my answer</button></div><div class="pickHint" id="pickHint">'+(S.choice?'':'Tap A, B or C to pick your answer.')+'</div>' : '')+
+    (S.phase==='choose' && S.advisors.length ? '<div class="advHint">'+S.advisors.map(function(id){return esc(ADVMAP[id].name);}).join(' and ')+(S.advisors.length>1?' are':' is')+' in the room. They weigh in after you submit.</div>' : '')+
     (sc.disclaimer ? '<div class="disc">'+esc(sc.disclaimer)+'</div>' : '')+
     '<div id="stage"></div>';
-  Array.prototype.forEach.call(body.querySelectorAll('[data-opt]'),function(b){
-    b.addEventListener('click',function(){ if(S.phase!=='choose') return; S.choice=b.getAttribute('data-opt'); renderScenario(); });
-  });
-  var sb=$('submitBtn'); if(sb) sb.onclick=areYouSure;
+  var optsBox=body.querySelector('.opts');
+  if(optsBox) optsBox.onclick=function(e){
+    var b=e.target.closest && e.target.closest('[data-opt]'); if(!b || S.phase!=='choose') return;
+    S.choice=b.getAttribute('data-opt');
+    Array.prototype.forEach.call(optsBox.querySelectorAll('[data-opt]'),function(x){ x.classList.toggle('sel', x===b); });
+    var sb2=$('submitBtn'); if(sb2) sb2.classList.remove('wait');
+    var h=$('pickHint'); if(h){ h.textContent=''; h.classList.remove('nudge'); }
+  };
+  var sb=$('submitBtn'); if(sb) sb.onclick=function(){
+    if(!S.choice){ var h=$('pickHint'); if(h){ h.textContent='Pick A, B or C first, then tap Submit.'; h.classList.remove('nudge'); void h.offsetWidth; h.classList.add('nudge'); } return; }
+    if(S.busy){ var h2=$('pickHint'); if(h2) h2.textContent='One second, still getting things ready…'; return; }
+    vStop(); areYouSure();
+  };
   wireListen(body,'sc',scenarioText);
   postHeight();
 }
